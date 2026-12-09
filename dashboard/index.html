@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Token Radar — pre-token protocols ranked by implied value</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="sweep" aria-hidden="true"></span><div><h1>TOKEN RADAR</h1><p class="tag">Pre-token protocols, ranked by what a token would be worth</p></div></div>
+  <div class="meta" id="meta"></div>
+</header>
+<nav class="tabs" id="tabs" aria-label="Views">
+  <button data-tab="board" class="on">Board</button>
+  <button data-tab="live">Live tokens</button>
+  <button data-tab="model">The model</button>
+</nav>
+<section class="controls" id="controls">
+  <input id="q" type="search" placeholder="Search name or slug…" aria-label="Search protocols">
+  <select id="cat" aria-label="Filter by category"><option value="">All categories</option></select>
+  <select id="chain" aria-label="Filter by chain"><option value="">All chains</option></select>
+  <label class="chk"><input id="wl" type="checkbox"> Watchlist only</label>
+  <select id="sort" aria-label="Sort board">
+    <option value="rank">Sort: rank</option>
+    <option value="tvl">Sort: TVL</option>
+    <option value="growth">Sort: 7-day change</option>
+    <option value="age">Sort: age</option>
+    <option value="value">Sort: implied value</option>
+  </select>
+  <span class="count" id="count"></span>
+</section>
+<main id="view" aria-live="polite"></main>
+<footer class="foot"><p>Implied value is this radar's own claim from the snapshot's figures — TVL, 7-day change, age with no token, chain spread — never a promise a token launches, or at what price. Data: DefiLlama snapshot, see the model tab for the exact formula and the category multiples it derives.</p></footer>
+<script src="../data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
