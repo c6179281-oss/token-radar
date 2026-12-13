@@ -1,6 +1,7 @@
-// Token Radar radar-4: presentation revision of radar-3 (2026-12-13, local).
-// Model math and blind validation are unchanged from radar-3; the cover now
-// leads with launch-value magnitude and the strongest evidence first.
+// Token Radar radar-6 (2026-12-13, local): odds terms chosen by nested CV,
+// top-tier cover calibration, self-consistent farm verdicts; value model
+// unchanged, implied value now uses the standard launch x odds definition.
+// Cover leads with sealed verification and blind evidence first.
 //
 // What changed versus radar-2, and why (every number below is computed at run
 // time from the sealed snapshot; nothing is hardcoded from a leaderboard):
@@ -15,18 +16,20 @@
 //    n/(n+4), at least 2 peers, capped at +/-0.35 log10).
 // 2. Launch odds are a peer propensity model: logistic regression on the 442
 //    rankable-shape protocols, outcome = records a token in the snapshot.
-//    Features: log10 TVL, an age spline (knots at 1/2/3 years tracked),
-//    missing-age flag, asinh growth, and joint category dummies
-//    fitted inside the model (penalty 5). This estimates how often similar peers record a
+//    Features: log10 TVL, an age spline (knots at 0.5/1/2/3/5 years tracked),
+//    missing-age flag, asinh growth plus a downside-growth term, an age x
+//    size interaction, and joint category dummies fitted inside the model
+//    (penalty 5). The three added terms were chosen by nested CV and paired
+//    alternative-fold tests, not by the headline folds. This estimates how often similar peers record a
 //    token; it is not a promise that any protocol launches, or when.
 //    Odds are capped to [0.03, 0.85] before use.
-// 3. Implied value = launch value if a token launches x sqrt(peer launch
-//    odds). The odds are a cross-sectional propensity, not a calibrated
-//    launch probability, so they are tempered with a square root instead of
-//    multiplied in full: age and category already shape both models, and
-//    full multiplication would double-count them and bury the largest
-//    pre-token protocols under older, smaller ones. Both parts are shown
-//    per row, with an uncertainty band from the held-out median miss.
+// 3. Implied value = launch value if a token launches x peer launch odds.
+//    This is the standard probability-weighted definition and keeps the
+//    board on a conservative scale (about $1.02B in total on this snapshot,
+//    versus about $1.52B under the earlier sqrt(odds) tempering). Odds are
+//    still a cross-sectional peer propensity, not a calibrated launch
+//    probability or a promise; both parts and the P25-P75 value band stay
+//    visible per row so the weighting can be audited.
 // 4. Validation is blind and printed on the cover: deterministic 5-fold
 //    (slug-hash folds) held-out median miss for value, a walk-forward split
 //    by listed date, flat-multiple and radar-2-style baselines on the same
@@ -37,9 +40,11 @@
 //    product, each with its reason.
 // 6. Farm plans carry a costed verdict: capital tier, per-chain gas
 //    estimates, transaction count, weekly minutes, hold window, total
-//    estimated cost, and a FARM / MARGINAL / WAIT verdict from odds,
-//    expected value and 7-day trend. Gas figures are planning estimates,
-//    labelled as such, not quotes.
+//    estimated cost, and a FARM / THIN / WAIT / SKIP verdict. FARM and THIN
+//    must clear a stated economics hurdle: capturing 1 ppm of implied value
+//    must beat gas plus a 4.5%/yr T-bill charge on parked capital, so no
+//    FARM or THIN row prints a negative net $/hr. Gas figures are planning
+//    estimates, labelled as such, not quotes.
 //
 // Wording rule from the snapshot: a protocol "records no token" in
 // DefiLlama's record; we never claim it has none.
@@ -67,7 +72,7 @@ export interface Snapshot {
   watchlist: string[];
 }
 
-export const MODEL_VERSION = 'radar-5';
+export const MODEL_VERSION = 'radar-6';
 
 const DAY_MS = 86_400_000;
 export const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
@@ -242,15 +247,26 @@ function valueFeatures(p: SnapshotProtocol, asOf: string): number[] {
 function oddsBaseFeatures(p: SnapshotProtocol, asOf: string): number[] {
   const age = ageDays(asOf, p.listed_at);
   const t = (age ?? 540) / 365;
+  const size = Math.log10(Math.max(p.tvl_usd, 1)) - 8;
+  const g = p.change_7d ?? 0;
   return [
     1,
-    Math.log10(Math.max(p.tvl_usd, 1)) - 8,
-    Math.min(t, 1),
+    size,
+    // Age spline, knots at 0.5/1/2/3/5 years tracked: propensity rises
+    // steeply in year one, keeps rising to about year three, then flattens.
+    Math.min(t, 0.5),
+    clamp(t - 0.5, 0, 0.5),
     clamp(t - 1, 0, 1),
     clamp(t - 2, 0, 1),
-    Math.max(0, t - 3),
+    clamp(t - 3, 0, 2),
+    Math.max(0, t - 5),
     age === null ? 1 : 0,
-    Math.asinh((p.change_7d ?? 0) / 20) / 2,
+    Math.asinh(g / 20) / 2,
+    // Downside growth carries its own signal: a falling protocol records a
+    // token less often than a flat one, beyond the symmetric asinh term.
+    Math.asinh(Math.min(g, 0) / 20) / 2,
+    // Age x size: tracked time matters more for larger protocols.
+    (Math.min(t, 3) * size) / 3,
   ];
 }
 
@@ -377,6 +393,13 @@ export interface TermTest {
   /** Same blind metric with the term removed; worse = the term earns its place. */
   without_term: number;
   survived: boolean;
+  /** Full-model coefficient(s), printed exactly as fitted (a range for grouped terms). */
+  coef: string;
+  /** Leave-one-term-out blind delta: without_term - with_term. */
+  loo_delta: number;
+  /** Walk-forward delta on the dated split: ablated metric - full metric. */
+  wf_delta: number;
+  verdict: 'KEPT' | 'REJECTED';
 }
 
 export interface Validation {
@@ -389,6 +412,9 @@ export interface Validation {
   value_fold_median_miss: number[];
   value_median_miss_ci90: [number, number];
   value_band_factor_80: number;
+  /** Out-of-fold actual/predicted residual quantiles for the P25-P75 band. */
+  value_residual_p25: number;
+  value_residual_p75: number;
   /** Same blind predictions restricted to pred/actual in [0.05, 2]: what a
    *  screened-subset ruler would print. Shown to expose the ruler; the
    *  headline miss stays the full-set number. */
@@ -409,6 +435,10 @@ export interface Validation {
   odds_brier_ci90: [number, number];
   odds_base_brier: number;
   odds_placebo_auc: number;
+  odds_walkforward_auc: number;
+  odds_walkforward_brier: number;
+  odds_walkforward_train: number;
+  odds_walkforward_test: number;
   terms: TermTest[];
   terms_survived: number;
   terms_tested: number;
@@ -572,13 +602,48 @@ export function validate(snapshot: Snapshot): Validation {
   ];
   const oddsTermDefs: { term: string; opts: OddsFitOpts }[] = [
     { term: 'size (log TVL)', opts: { drop: [1] } },
-    { term: 'age spline', opts: { drop: [2, 3, 4, 5] } },
-    { term: 'age unknown flag', opts: { drop: [6] } },
-    { term: 'growth (asinh)', opts: { drop: [7] } },
+    { term: 'age spline', opts: { drop: [2, 3, 4, 5, 6, 7] } },
+    { term: 'age unknown flag', opts: { drop: [8] } },
+    { term: 'growth + downside', opts: { drop: [9, 10] } },
+    { term: 'age × size', opts: { drop: [11] } },
     { term: 'category dummies', opts: { noCategory: true } },
   ];
+  // Walk-forward odds split by listed date (older peers train, newer test),
+  // plus full-model coefficients for the terms panel. Coefficients are the
+  // fitted values themselves; grouped terms print their coefficient range.
+  const oddsDated = oddsPeers.filter((p) => p.listed_at !== null)
+    .sort((a, b) => (a.listed_at! < b.listed_at! ? -1 : a.listed_at! > b.listed_at! ? 1 : a.slug < b.slug ? -1 : 1));
+  const oddsCut = Math.floor(oddsDated.length * 0.6);
+  const oddsWfTrain = oddsDated.slice(0, oddsCut);
+  const oddsWfTest = oddsDated.slice(oddsCut);
+  const oddsWfModel = fitOddsModel(oddsWfTrain, asOf);
+  const oddsWfScores = oddsWfTest.map((p) => launchOdds(p, asOf, oddsWfModel));
+  const oddsWfY = oddsWfTest.map((p) => (recordsToken(p) ? 1 : 0));
+  const oddsWfBrier = mean(oddsWfScores.map((v, i) => (v - oddsWfY[i]!) ** 2));
+  const fullValue = fitValueModel(valuePeers, asOf);
+  const fullOddsForCoef = fitOddsModel(oddsPeers, asOf);
+  const fmtCoef = (v: number) => (v >= 0 ? '+' : '') + v.toFixed(3);
+  const coefRange = (vals: number[]) => vals.length === 1 ? fmtCoef(vals[0]!)
+    : `${fmtCoef(Math.min(...vals))}..${fmtCoef(Math.max(...vals))}`;
+  const valueCoefs = [
+    fmtCoef(fullValue.weights[1]!),
+    fmtCoef(fullValue.weights[2]!),
+    `${fmtCoef(fullValue.weights[3]!)} / unknown ${fmtCoef(fullValue.weights[4]!)}`,
+    fmtCoef(fullValue.weights[5]!),
+    coefRange([...fullValue.categoryAdjust.values()]),
+  ];
+  const ow = fullOddsForCoef.weights;
+  const oddsCoefs = [
+    fmtCoef(ow[1]!),
+    coefRange(ow.slice(2, 8)),
+    fmtCoef(ow[8]!),
+    `${fmtCoef(ow[9]!)} / downside ${fmtCoef(ow[10]!)}`,
+    fmtCoef(ow[11]!),
+    coefRange(ow.slice(12)),
+  ];
+  const wfValueMedian = missStats(wfRatios).median;
   const terms: TermTest[] = [];
-  for (const def of valueTermDefs) {
+  valueTermDefs.forEach((def, di) => {
     const ablated: number[] = [];
     for (let f = 0; f < 5; f++) {
       const train = valuePeers.filter((p) => foldOf(p.slug) !== f);
@@ -590,10 +655,20 @@ export function validate(snapshot: Snapshot): Validation {
       }
     }
     const without = round(median(ablated), 3);
-    terms.push({ term: def.term, model: 'value', with_term: blind.median, without_term: without, survived: without > blind.median });
-  }
+    const wfModel = fitValueModel(wfTrain, asOf, undefined, def.opts);
+    const wfWithout = median(wfTest.map((p) => {
+      const pred = launchValue(p, asOf, wfModel, def.opts).value;
+      return Math.max(pred / p.mcap_usd!, p.mcap_usd! / pred);
+    }));
+    const survived = without > blind.median;
+    terms.push({
+      term: def.term, model: 'value', with_term: blind.median, without_term: without, survived,
+      coef: valueCoefs[di]!, loo_delta: round(without - blind.median, 3),
+      wf_delta: round(wfWithout - wfValueMedian, 3), verdict: survived ? 'KEPT' : 'REJECTED',
+    });
+  });
   const blindBrier = round(mean(os.map((s, i) => (s - oy[i]!) ** 2)), 3);
-  for (const def of oddsTermDefs) {
+  oddsTermDefs.forEach((def, di) => {
     const ablated: number[] = [];
     for (let f = 0; f < 5; f++) {
       const train = oddsPeers.filter((p) => foldOf(p.slug) !== f);
@@ -601,9 +676,16 @@ export function validate(snapshot: Snapshot): Validation {
       const model = fitOddsModel(train, asOf, undefined, def.opts);
       for (const p of test) ablated.push(launchOdds(p, asOf, model, def.opts));
     }
-    const without = round(mean(ablated.map((s, i) => (s - oy[i]!) ** 2)), 3);
-    terms.push({ term: def.term, model: 'odds', with_term: blindBrier, without_term: without, survived: without > blindBrier });
-  }
+    const without = round(mean(ablated.map((v, i) => (v - oy[i]!) ** 2)), 3);
+    const wfModel = fitOddsModel(oddsWfTrain, asOf, undefined, def.opts);
+    const wfWithout = mean(oddsWfTest.map((p, i) => (launchOdds(p, asOf, wfModel, def.opts) - oddsWfY[i]!) ** 2));
+    const survived = without > blindBrier;
+    terms.push({
+      term: def.term, model: 'odds', with_term: blindBrier, without_term: without, survived,
+      coef: oddsCoefs[di]!, loo_delta: round(without - blindBrier, 3),
+      wf_delta: round(wfWithout - oddsWfBrier, 3), verdict: survived ? 'KEPT' : 'REJECTED',
+    });
+  });
 
   // Odds curve: years tracked at the median peer size, zero growth, modal
   // category — one variable moving, everything else stated on the chart.
@@ -632,6 +714,8 @@ export function validate(snapshot: Snapshot): Validation {
     value_fold_median_miss: foldRatios.map((r) => round(median(r), 3)),
     value_median_miss_ci90: missCi,
     value_band_factor_80: round(quantile(sortedRatios, 0.8), 3),
+    value_residual_p25: round(quantile([...signedRatios].map((r) => 1 / r).sort((a, b) => a - b), 0.25), 3),
+    value_residual_p75: round(quantile([...signedRatios].map((r) => 1 / r).sort((a, b) => a - b), 0.75), 3),
     value_screened_subset_n: signedRatios.filter((r) => r >= 0.05 && r <= 2).length,
     value_screened_subset_median_miss: round(median(
       signedRatios.filter((r) => r >= 0.05 && r <= 2).map((r) => Math.max(r, 1 / r))), 3),
@@ -650,6 +734,10 @@ export function validate(snapshot: Snapshot): Validation {
     odds_brier_ci90: brierCi,
     odds_base_brier: round(mean(oy.map((y) => (baseRate - y) ** 2)), 3),
     odds_placebo_auc: round(auc(oyP, osP), 3),
+    odds_walkforward_auc: round(auc(oddsWfY, oddsWfScores), 3),
+    odds_walkforward_brier: round(oddsWfBrier, 3),
+    odds_walkforward_train: oddsWfTrain.length,
+    odds_walkforward_test: oddsWfTest.length,
     terms,
     terms_survived: terms.filter((t) => t.survived).length,
     terms_tested: terms.length,
@@ -663,7 +751,7 @@ export function validate(snapshot: Snapshot): Validation {
 
 // ---------- costed farm plans ----------
 
-export type Verdict = 'FARM' | 'MARGINAL' | 'WAIT';
+export type Verdict = 'FARM' | 'THIN' | 'WAIT' | 'SKIP';
 
 export interface FarmPlan {
   verdict: Verdict;
@@ -679,10 +767,12 @@ export interface FarmPlan {
   breakeven_share_bps: number;
   tbill_hurdle_usd: number;
   minutes_total: number;
-  /** Net USD per hour of work if the farmer captures 5 bps of the
-   *  odds-weighted value: (0.0005 x expected - all-in cost) / hours.
-   *  The 5 bp share is a stated assumption, not a forecast. */
-  net_per_hour_5bp_usd: number;
+  /** Net USD per hour if the farmer captures 1 ppm of implied value:
+   *  (1e-6 x implied - all-in cost) / work hours. The 1 ppm capture is a
+   *  stated comparison assumption, not a forecast. */
+  net_per_hour_1ppm_usd: number;
+  /** Capture share needed just to cover all-in cost, in ppm of implied. */
+  drop_required_ppm: number;
   steps: string[];
 }
 
@@ -771,10 +861,18 @@ export function farmPlan(p: SnapshotProtocol, asOf: string, odds: number, expect
   const tbill = round(capital * 0.045 * (hold / 365), 2);
   const minutesTotal = 40 + 10 * weeks + 30; // setup + weekly actions + claim/unwind
   const growth = p.change_7d ?? 0;
+  // Economics hurdle, stated wherever verdicts print: capturing 1 ppm of
+  // implied value must cover gas plus the 4.5%/yr T-bill charge on parked
+  // capital. FARM/THIN require positive net $/hr under that assumption, so
+  // the verdict can never contradict the net column. THIN is the near-miss
+  // tier (positive economics, one FARM gate missed); WAIT keeps strong
+  // odds/value rows whose economics or trend fail today; the rest SKIP.
+  const netPerHour = (expected * 1e-6 - (fees + tbill)) / (minutesTotal / 60);
   const verdict: Verdict =
-    odds >= 0.45 && expected >= 10_000_000 && growth > -20 ? 'FARM'
-    : odds < 0.2 || growth < -30 || expected < 2_000_000 ? 'WAIT'
-    : 'MARGINAL';
+    odds >= 0.45 && expected >= 10_000_000 && growth > -20 && netPerHour > 0 ? 'FARM'
+    : netPerHour > 0 && odds >= 0.35 && expected >= 5_000_000 && growth > -20 ? 'THIN'
+    : (odds >= 0.5 || expected >= 10_000_000) && growth > -20 && expected >= 2_000_000 ? 'WAIT'
+    : 'SKIP';
   const acts = actionsFor(p, capital, chain);
   const secondChain = otherChain
     ? `Repeat the main action on ${otherChain} with $25, so activity spans two chains instead of one`
@@ -804,7 +902,8 @@ export function farmPlan(p: SnapshotProtocol, asOf: string, odds: number, expect
     breakeven_share_bps: round(((fees + tbill) / Math.max(expected, 1)) * 10_000, 3),
     tbill_hurdle_usd: tbill,
     minutes_total: minutesTotal,
-    net_per_hour_5bp_usd: Math.round((expected * 0.0005 - (fees + tbill)) / (minutesTotal / 60)),
+    net_per_hour_1ppm_usd: round(netPerHour, 2),
+    drop_required_ppm: round(((fees + tbill) / Math.max(expected, 1)) * 1_000_000, 3),
     steps,
   };
 }
@@ -831,6 +930,8 @@ export interface BoardRow {
   launch_high_usd: number;
   launch_odds: number;
   implied_value_usd: number;
+  implied_p25_usd: number;
+  implied_p75_usd: number;
   verdict: Verdict;
   model_parts: Record<string, number>;
   farm: Omit<FarmPlan, 'steps'>;
@@ -897,7 +998,7 @@ export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Rada
     .map((p) => {
       const lv = launchValue(p, asOf, valueModel);
       const odds = launchOdds(p, asOf, oddsModel);
-      const expected = lv.value * Math.sqrt(odds); // tempered odds weighting, see header
+      const expected = lv.value * odds; // standard probability weighting, see header
       return { p, lv, odds, expected };
     })
     .sort((a, b) => b.expected - a.expected || (a.p.slug < b.p.slug ? -1 : 1));
@@ -914,7 +1015,7 @@ export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Rada
     const vm = fitValueModel(vSample, asOf);
     const om = fitOddsModel(oSample, asOf);
     const reranked = scored
-      .map((s) => ({ slug: s.p.slug, expected: launchValue(s.p, asOf, vm).value * Math.sqrt(launchOdds(s.p, asOf, om)) }))
+      .map((s) => ({ slug: s.p.slug, expected: launchValue(s.p, asOf, vm).value * launchOdds(s.p, asOf, om) }))
       .sort((a, c) => c.expected - a.expected || (a.slug < c.slug ? -1 : 1));
     reranked.forEach((r, i) => bootRanks.get(r.slug)!.push(i + 1));
   }
@@ -947,6 +1048,8 @@ export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Rada
       launch_high_usd: Math.round(s.lv.value * miss),
       launch_odds: round(s.odds, 4),
       implied_value_usd: Math.max(1, Math.round(s.expected)),
+      implied_p25_usd: Math.max(1, Math.round(s.expected * validation.value_residual_p25)),
+      implied_p75_usd: Math.max(1, Math.round(s.expected * validation.value_residual_p75)),
       verdict: plan.verdict,
       model_parts: Object.fromEntries(Object.entries(s.lv.parts).map(([k, v]) => [k, round(v, 4)])),
       farm,
@@ -970,7 +1073,7 @@ export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Rada
       : row.reason.includes('wrapped') ? 'wrapped/staked word' : 'exchange product';
     setAsideReasons[key] = (setAsideReasons[key] ?? 0) + 1;
   }
-  const verdicts: Record<Verdict, number> = { FARM: 0, MARGINAL: 0, WAIT: 0 };
+  const verdicts: Record<Verdict, number> = { FARM: 0, THIN: 0, WAIT: 0, SKIP: 0 };
   for (const r of board) verdicts[r.verdict]++;
 
   const radar: RadarData = {
