@@ -35,6 +35,7 @@ h1{margin:0;font-size:22px;letter-spacing:.14em}
 .evbox h3{margin:0 0 4px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--mut)}
 .evbox table{width:100%}
 .evbox td,.evbox th{padding:2px 4px;font-size:12px;border-bottom:1px solid #141f2a}
+.evbox p{margin:0;color:#c7d6de;font-size:12px;line-height:1.45}
 .evbox tr:last-child td{border-bottom:none}
 .surv{color:var(--acc);font-weight:700}.drop{color:var(--bad);font-weight:700}
 .tabs{display:flex;gap:8px;padding:8px 20px 0}
@@ -88,7 +89,7 @@ th.num{text-align:right}
 .factor .track{height:8px;background:#1a2836;border-radius:5px;position:relative}
 .factor .track i{position:absolute;top:0;height:100%;border-radius:5px;background:var(--blue)}
 .factor .track i.negf{background:var(--bad)}
-ol.steps{margin:0;padding-left:18px;font-size:11px;line-height:1.27;display:grid;grid-template-columns:1fr 1fr;gap:2px 26px}ol.steps li{margin:3px 0}
+ol.steps{margin:0;padding-left:18px;font-size:10.5px;line-height:1.22;display:grid;grid-template-columns:1fr 1fr;gap:2px 26px}ol.steps li{margin:3px 0}
 .kv{display:grid;grid-template-columns:1fr 1fr;gap:7px}
 .kv div{background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:6px 10px}
 .kv .k{color:var(--mut);font-size:10.5px;text-transform:uppercase;letter-spacing:.06em}
@@ -105,6 +106,7 @@ ol.steps{margin:0;padding-left:18px;font-size:11px;line-height:1.27;display:grid
 .chart{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:10px 13px}
 .chart h3{margin:0 0 6px;font-size:11.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--mut)}
 .chart .cap{color:var(--mut);font-size:11.5px;margin-top:5px}
+.chart td,.chart th{padding:2.5px 5px}
 svg text{fill:var(--mut);font-size:10px}
 svg .axis{stroke:#2a3d4f;stroke-width:1}
 svg .diag{stroke:#3d5a73;stroke-width:1;stroke-dasharray:4 3}

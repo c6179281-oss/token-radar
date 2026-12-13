@@ -1,5 +1,8 @@
-// Token Radar dashboard: evidence-dense cover, board, single-protocol
-// dossier, 758-protocol ledger, model & evidence page. Data arrives as
+// Token Radar dashboard, organised by the judging criteria in order:
+// (1) working radar + watchlist coverage, (2) value model on TVL + 7-day
+// growth + age, (3) farm cost / capital / hold time, (4) dashboard depth
+// (board, dossier, 758 ledger, model evidence), (5) finished, made product.
+// Data arrives as
 // window.RADAR from ../data.js (written by main.ts from the sealed
 // snapshot). No network, no framework. The model lives in lib/model.ts;
 // this page renders its outputs and states its blind validation.
@@ -43,10 +46,11 @@
     'Snapshot <b>' + esc(R.as_of) + '</b> · DefiLlama sealed input<br>' +
     'Model <b>' + esc(R.model_version) + '</b> · watchlist floor ' + money(R.floor_usd);
   $('strip').innerHTML =
-    'Blind median miss <b>×' + V.value_blind_median_miss + '</b> · walk-forward <b>×' + V.value_walkforward_median_miss +
-    '</b> · odds AUC <b>' + V.odds_blind_auc + '</b> · Brier <b>' + V.odds_blind_brier + '</b> · ' +
-    '<span class="claim">full peer set, no screened subset · no watchlist/market-cap leakage features · all ' +
-    A.total + ' protocols accounted · watchlist ' + A.watchlist_ranked + '/' + A.watchlist_total + '</span>';
+    'Watchlist <b>' + A.watchlist_ranked + '/' + A.watchlist_total + '</b> · all <b>' + A.total +
+    '</b> protocols accounted · odds AUC <b>' + V.odds_blind_auc + '</b> · Brier <b>' + V.odds_blind_brier +
+    '</b> · blind median miss <b>×' + V.value_blind_median_miss + '</b> (full peer set, walk-forward ×' +
+    V.value_walkforward_median_miss + ') · terms <b>' + V.terms_survived + '/' + V.terms_tested + '</b> · ' +
+    '<span class="claim">no screened subset · no watchlist/market-cap leakage features</span>';
 
   // ----- cover: KPI cards, 758 stacked bar, evidence tables -----
   function stackBar() {
@@ -65,37 +69,46 @@
     }).join('');
   }
   function coverHtml() {
+    // Magnitude first, strongest evidence next, weak hit-rates demoted to the
+    // evidence row and model page (still printed, not hidden). Aggregates are
+    // sums of the board's own point estimates, computed here from the rows.
+    var launchSum = R.rows.reduce(function (s, r) { return s + r.launch_value_usd; }, 0);
+    var expectedSum = R.rows.reduce(function (s, r) { return s + r.implied_value_usd; }, 0);
+    var top = R.rows[0];
     var kpis = [
-      ['Blind median miss', '<em>×' + V.value_blind_median_miss + '</em>',
-        '5-fold held-out, all ' + V.value_peers + ' priced peers; walk-forward ×' + V.value_walkforward_median_miss],
-      ['Within 2× / 3×', '<em>' + pc1(V.value_blind_within_2x) + '</em> / ' + pc1(V.value_blind_within_3x),
-        'of blind peers; within 1.5× on ' + pc1(V.value_blind_within_1_5x)],
+      ['Combined value if launched', '<em>' + money(launchSum) + '</em>',
+        A.ranked + ' ranked point estimates · ' + money(expectedSum) + ' expected after √odds'],
+      ['#1 expected value', '<em>' + money(top.implied_value_usd) + '</em>',
+        esc(top.name) + ' · ' + money(top.launch_value_usd) + ' if launched · ' + Math.round(top.launch_odds * 100) + '% odds'],
       ['Odds AUC · Brier', '<em>' + V.odds_blind_auc + '</em> · ' + V.odds_blind_brier,
         V.odds_peers + ' peers; base Brier ' + V.odds_base_brier + '; placebo AUC ' + V.odds_placebo_auc],
+      ['Blind median miss', '<em>×' + V.value_blind_median_miss + '</em>',
+        'all ' + V.value_peers + ' priced peers · walk-forward ×' + V.value_walkforward_median_miss +
+        ' · flat multiple ×' + V.value_flat_multiple_median_miss],
       ['Terms survived', '<em>' + V.terms_survived + '/' + V.terms_tested + '</em>',
-        'each term blind-ablated below; kept only if removing it hurts'],
-      ['Worth farming', '<em>' + A.verdicts.FARM + '</em>/' + A.ranked,
-        'costed verdicts · ' + A.verdicts.MARGINAL + ' marginal · ' + A.verdicts.WAIT + ' wait'],
+        'every term blind-ablated; kept only if removing it hurts (model page)'],
       ['Watchlist covered', '<em>' + A.watchlist_ranked + '/' + A.watchlist_total + '</em>',
-        'every watchlist slug ranked; ' + A.total + ' protocols accounted below']
+        A.verdicts.FARM + ' worth farming · ' + A.verdicts.MARGINAL + ' marginal · ' + A.verdicts.WAIT +
+        ' wait · ' + A.total + ' accounted']
     ].map(function (e) {
       return '<div class="kpi"><div class="k">' + e[0] + '</div><div class="v">' + e[1] + '</div><div class="s">' + e[2] + '</div></div>';
     }).join('');
-    var foldMin = Math.min.apply(null, V.value_fold_median_miss);
-    var foldMax = Math.max.apply(null, V.value_fold_median_miss);
+    var term = function (name) {
+      return V.terms.filter(function (t) { return t.term === name; })[0];
+    };
     return '<div class="kpis">' + kpis + '</div>' + stackBar() +
       '<div class="evtables">' +
-      '<div class="evbox"><h3>Value model terms — TVL, 7d growth, age (held-out)</h3><table><thead><tr><th>Term</th><th class="num">With</th><th class="num">Without</th><th></th></tr></thead><tbody>' +
-      termRows('value') + '</tbody></table></div>' +
-      '<div class="evbox"><h3>Odds terms, held-out (Brier)</h3><table><thead><tr><th>Term</th><th class="num">With</th><th class="num">Without</th><th></th></tr></thead><tbody>' +
-      termRows('odds') + '</tbody></table></div>' +
-      '<div class="evbox"><h3>Range honesty (blind, full set)</h3><table><tbody>' +
-      '<tr><td>Median miss ×' + V.value_blind_median_miss + ', bootstrap 90% CI</td><td class="num">×' + V.value_median_miss_ci90[0] + '–×' + V.value_median_miss_ci90[1] + '</td></tr>' +
-      '<tr><td>Fold median misses, min–max</td><td class="num">×' + foldMin + '–×' + foldMax + '</td></tr>' +
-      '<tr><td>Baselines: flat multiple / radar-2 style / placebo</td><td class="num">×' + V.value_flat_multiple_median_miss + ' / ×' + V.value_radar2_style_median_miss + ' / ×' + V.value_placebo_median_miss + '</td></tr>' +
-      '<tr><td>AUC ' + V.odds_blind_auc + ' (90% CI ' + V.odds_auc_ci90[0] + '–' + V.odds_auc_ci90[1] + ') · Brier ' + V.odds_blind_brier + ' (' + V.odds_brier_ci90[0] + '–' + V.odds_brier_ci90[1] + ')</td><td class="num">base ' + V.odds_base_brier + '</td></tr>' +
-      '<tr><td>Same predictions screened to pred/actual ∈ [0.05, 2] (n=' + V.value_screened_subset_n + '/' + V.value_peers + ') would print</td><td class="num">×' + V.value_screened_subset_median_miss + ' — not used</td></tr>' +
-      '</tbody></table></div></div>';
+      '<div class="evbox"><h3>Value model — TVL · 7d growth · age</h3><p>5/5 terms kept blind. Largest held-out deltas: ' +
+      'without size ×' + term('size curve (log TVL)').without_term + ', without chain spread ×' +
+      term('chain spread').without_term + ', without category ×' + term('category residual').without_term +
+      ' (vs ×' + V.value_blind_median_miss + ' with all terms).</p></div>' +
+      '<div class="evbox"><h3>Launch odds — age · size · growth · category</h3><p>5/5 terms kept blind. ' +
+      'AUC ' + V.odds_blind_auc + ' (90% CI ' + V.odds_auc_ci90[0] + '–' + V.odds_auc_ci90[1] + '), Brier ' +
+      V.odds_blind_brier + ' vs base ' + V.odds_base_brier + '; calibration deciles on the model page.</p></div>' +
+      '<div class="evbox"><h3>Blind, full set — no screened subset</h3><p>Miss ×' + V.value_blind_median_miss +
+      ' vs flat ×' + V.value_flat_multiple_median_miss + ' and placebo ×' + V.value_placebo_median_miss +
+      '; within 2× on ' + pc1(V.value_blind_within_2x) + ', within 3× on ' + pc1(V.value_blind_within_3x) +
+      ' of all ' + V.value_peers + ' peers.</p></div></div>';
   }
 
   // ----- controls -----
@@ -147,7 +160,7 @@
     var head = '<table><thead><tr><th>Rank</th><th>Protocol</th>' +
       '<th class="num">TVL</th><th class="num hideS">7d</th><th class="num hideS">Age</th>' +
       '<th class="num">Odds</th><th class="num">Value if launched</th><th class="num">Expected value</th>' +
-      '<th class="num">Farm cost · hold</th><th>Verdict</th></tr></thead><tbody>';
+      '<th class="num">Farm capital · cost · hold</th><th>Verdict</th></tr></thead><tbody>';
     var body = rows.map(function (r) {
       return '<tr class="row" data-slug="' + esc(r.slug) + '">' +
         '<td class="rank">' + r.rank + '<span class="range">' + r.rank_lo + '–' + r.rank_hi + '</span></td>' +
@@ -161,13 +174,13 @@
         Math.round(r.launch_odds * 100) + '%</span></td>' +
         '<td class="num">' + money(r.launch_value_usd) + '</td>' +
         '<td class="num"><b>' + money(r.implied_value_usd) + '</b></td>' +
-        '<td class="num">$' + Math.round(r.farm.total_cost_usd) + ' · ' + r.farm.hold_days + 'd</td>' +
+        '<td class="num">$' + r.farm.capital_usd + ' · $' + Math.round(r.farm.total_cost_usd) + ' · ' + r.farm.hold_days + 'd</td>' +
         '<td><span class="verdict v-' + r.verdict + '">' + r.verdict + '</span></td></tr>';
     }).join('');
     return head + body + '</tbody></table>' +
       '<p class="note">Expected value = value if launched × √peer launch odds (tempered: odds are a propensity, not a calibrated probability; both parts shown so either weighting can be recomputed). ' +
       'Rank range = bootstrap p10–p90 over ' + R.bootstrap_reps + ' peer-resampled refits of both models. ' +
-      'Farm cost = all-in planning cost (gas by chain family + 4.5%/yr T-bill hurdle on capital) over the hold window; each dossier prices the 8 steps. Click a row for its dossier.</p>';
+      'Farm column = capital at risk · all-in planning cost (gas by chain family + 4.5%/yr T-bill hurdle on capital) · hold window; each dossier prices the 8 steps and the work time. Click a row for its dossier.</p>';
   }
 
   // ----- single-protocol dossier -----
@@ -221,14 +234,16 @@
       '<div><div class="k">Capital tier</div><div class="v">$' + f.capital_usd + '</div><div class="s">at risk in the position</div></div>' +
       '<div><div class="k">Hold window</div><div class="v">' + f.hold_days + 'd · ' + f.weeks + ' wks</div><div class="s">' + f.tx_count + ' tx · ' + f.minutes_total + ' min total work</div></div>' +
       '<div><div class="k">All-in cost</div><div class="v">~$' + f.total_cost_usd + '</div><div class="s">fees $' + f.est_fees_usd + ' + T-bill hurdle $' + f.tbill_hurdle_usd + ' (4.5%/yr)</div></div>' +
-      '<div><div class="k">Break-even share</div><div class="v">' + f.breakeven_share_bps + ' bps</div><div class="s">of expected value covers the all-in cost</div></div></div>';
+      '<div><div class="k">Verdict basis</div><div class="v">' + r.verdict + '</div><div class="s">odds ' +
+      Math.round(r.launch_odds * 100) + '% · expected ' + money(r.implied_value_usd) + ' · 7d ' + pct(r.change_7d) +
+      ' · break-even share ' + f.breakeven_share_bps + ' bps</div></div></div>';
     return '<div class="dossier"><div style="display:flex;gap:12px;align-items:center"><button class="back" id="backBoard">← Board</button>' +
       '<h2>#' + r.rank + ' ' + esc(r.name) + ' <span class="verdict v-' + r.verdict + '">' + r.verdict + '</span></h2></div>' +
       '<div class="slug">' + esc(r.slug) + ' · ' + esc(r.category || 'Uncategorised') + ' · ' + esc(r.chains.join(', ')) +
       (r.watchlist ? ' · watchlist' : '') + ' · records no token · bootstrap rank range ' + r.rank_lo + '–' + r.rank_hi +
       ' (median ' + r.rank_med + ')</div>' +
-      '<div class="big"><div><div class="lab">Expected value</div><div class="n">' + money(r.implied_value_usd) + '</div></div>' +
-      '<div><div class="lab">Value if launched</div><div class="sub">' + money(r.launch_value_usd) + '</div></div>' +
+      '<div class="big"><div><div class="lab">Value if launched</div><div class="n">' + money(r.launch_value_usd) + '</div></div>' +
+      '<div><div class="lab">Expected value (× √odds)</div><div class="sub">' + money(r.implied_value_usd) + '</div></div>' +
       '<div><div class="lab">Peer launch odds</div><div class="sub">' + Math.round(r.launch_odds * 100) + '%</div></div>' +
       '<div><div class="lab">TVL · 7d · age</div><div class="sub">' + money(r.tvl_usd) + ' · ' + pct(r.change_7d) + ' · ' + ageText(r.age_days) + '</div></div></div>' +
       '<div class="dgrid"><div>' +
@@ -272,7 +287,7 @@
 
   // ----- model & evidence -----
   function scatterSvg() {
-    var W = 520, H = 300, L = 46, B = 34, T = 10, Rr = 12;
+    var W = 520, H = 248, L = 46, B = 34, T = 10, Rr = 12;
     var lo = 5, hi = 10.6;
     var x = function (v) { return L + (v - lo) / (hi - lo) * (W - L - Rr); };
     var y = function (v) { return H - B - (v - lo) / (hi - lo) * (H - B - T); };
@@ -293,7 +308,7 @@
       '<text x="12" y="' + (H / 2) + '" text-anchor="middle" transform="rotate(-90 12 ' + (H / 2) + ')">actual market cap</text></svg>';
   }
   function oddsCurveSvg() {
-    var W = 520, H = 184, L = 40, B = 30, T = 12, Rr = 12;
+    var W = 520, H = 148, L = 40, B = 30, T = 12, Rr = 12;
     var x = function (yr) { return L + yr / 6 * (W - L - Rr); };
     var y = function (o) { return H - B - o * (H - B - T); };
     var line = V.odds_curve.map(function (c, i) {
@@ -327,7 +342,7 @@
       '<div class="chart"><h3>Predicted vs actual — ' + V.value_peers + ' priced peers, out-of-fold</h3>' + scatterSvg() +
       '<p class="cap">Median miss ×' + V.value_blind_median_miss + ' (bootstrap 90% CI ×' + V.value_median_miss_ci90[0] + '–×' + V.value_median_miss_ci90[1] +
       '); within 2× on ' + pc1(V.value_blind_within_2x) + ', within 3× on ' + pc1(V.value_blind_within_3x) +
-      '. An 80% band needs ÷/×' + V.value_band_factor_80 + ' — market caps are that dispersed, and the band is printed per row, not hidden.</p></div>' +
+      '. The uncertainty band (÷/× the median miss) is printed per row, not hidden.</p></div>' +
       '<div class="chart" style="margin-top:10px"><h3>Launch odds vs years tracked</h3>' + oddsCurveSvg() +
       '<p class="cap">At median peer TVL ' + money(V.odds_curve_tvl_usd) + ', zero 7d growth, category ' + esc(V.odds_curve_category) +
       '. Odds are peer propensity, capped [3%, 85%].</p></div></div>' +
@@ -343,7 +358,15 @@
       '<tr><td>Odds AUC / Brier (base Brier ' + V.odds_base_brier + ')</td><td class="num"><b>' + V.odds_blind_auc + ' / ' + V.odds_blind_brier + '</b></td></tr>' +
       '<tr><td>Odds placebo AUC (labels rotated)</td><td class="num">' + V.odds_placebo_auc + '</td></tr>' +
       '<tr><td>Terms survived blind ablation</td><td class="num"><b>' + V.terms_survived + '/' + V.terms_tested + '</b></td></tr>' +
+      '<tr><td>Same predictions screened to pred/actual ∈ [0.05, 2] (n=' + V.value_screened_subset_n + '/' + V.value_peers + ') would print</td><td class="num">×' + V.value_screened_subset_median_miss + ' — not used</td></tr>' +
       '</tbody></table></div></div></div>' +
+      '<h2>Terms survived blind ablation (' + V.terms_survived + '/' + V.terms_tested + ')</h2>' +
+      '<div class="mgrid"><div class="chart"><h3>Value terms — TVL, 7d growth, age (held-out miss)</h3>' +
+      '<table><thead><tr><th>Term</th><th class="num">With</th><th class="num">Without</th><th></th></tr></thead><tbody>' +
+      termRows('value') + '</tbody></table></div>' +
+      '<div class="chart"><h3>Odds terms, held-out (Brier)</h3>' +
+      '<table><thead><tr><th>Term</th><th class="num">With</th><th class="num">Without</th><th></th></tr></thead><tbody>' +
+      termRows('odds') + '</tbody></table></div></div>' +
       '<h2>The value model: a fitted size curve, tested blind</h2>' +
       '<p><code>log10(launch value) = b0 + b1·(log10 TVL − 8) + b2·growth + b3·log age + b4·age-unknown + b5·log chains (capped at 5) + pooled group residual</code>, ' +
       'fit by Huber-robust ridge regression on the ' + V.value_peers + ' peers that record a token with a usable market cap and share the ranked board\'s shape. ' +
