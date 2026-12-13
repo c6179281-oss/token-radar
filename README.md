@@ -4,7 +4,7 @@
 [![rank](https://make.fun/badge/token-radar-01/c6179281-oss/token-radar/rank.svg)](https://make.fun/bounty/token-radar-01/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
 [![reward](https://make.fun/badge/token-radar-01/c6179281-oss/token-radar/reward.svg)](https://make.fun/bounty/token-radar-01?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
 
-Evidence-first token launch radar for the make.fun token-radar-01 snapshot (model radar-3).
+Evidence-first token launch radar for the make.fun token-radar-01 snapshot (radar-4: presentation revision of radar-3; model math and blind validation unchanged). The 198 ranked protocols carry $2.39B of combined value-if-launched point estimates ($1.52B expected after √odds), computed at run time.
 
 ## What it does
 
@@ -45,6 +45,8 @@ Node 22.18+, standard library only, no network. Writes `out/board.json`
 `dashboard/` and `screenshots/`, writes `out/dossier.json`.
 Two consecutive runs are byte-identical (verified 2026-12-12).
 
-The dashboard cover prints the blind validation, the 758-protocol accounting
-and the farm verdicts; the model page shows the out-of-fold scatter, odds
-calibration and baselines.
+The dashboard cover leads with combined launch value and the strongest blind
+evidence (odds AUC/Brier, full-set miss vs baselines, terms 10/10, watchlist
+40/40), then the ranked board with farm capital/cost/hold per row. The model
+page shows the out-of-fold scatter, odds calibration, baselines and the full
+term-ablation tables; the ledger names all 758 protocols and their lanes.
