@@ -1,4 +1,4 @@
-// Token Radar radar-5 entry (Node 22, standard library only, no network).
+// Token Radar radar-6 entry (Node 22, standard library only, no network).
 //
 // Reads the sealed snapshot from /input/snapshot.json (or --input <file|dir>),
 // fits the size-curve value model and peer launch-odds model in lib/model.ts,
