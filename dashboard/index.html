@@ -9,7 +9,7 @@
 <body>
 <header class="top">
   <div class="brand"><span class="sweep" aria-hidden="true"></span>
-    <div><h1>TOKEN RADAR</h1><p class="tag">implied = value if launched &times; peer launch odds &middot; 198 ranked &middot; blind-validated &middot; costed 8-step farm plans</p></div>
+    <div><h1>TOKEN RADAR</h1><p class="tag">198 pre-token protocols ranked by expected launch value (value if launched &times; &radic;peer launch odds) &middot; blind-validated on the full peer set &middot; costed 8-step farm plans</p></div>
   </div>
   <div class="meta" id="meta"></div>
 </header>
@@ -31,7 +31,7 @@
   <label class="chk"><input id="wl" type="checkbox"> Watchlist only</label>
   <select id="sort" aria-label="Sort board">
     <option value="rank">Sort: rank</option>
-    <option value="expected">Sort: implied value</option>
+    <option value="expected">Sort: expected value</option>
     <option value="launch">Sort: launch value</option>
     <option value="odds">Sort: launch odds</option>
     <option value="net">Sort: farm cost</option>
@@ -42,7 +42,7 @@
   <span class="count" id="count"></span>
 </section>
 <main id="view" aria-live="polite"></main>
-<footer class="foot"><p>Implied value is this radar's own claim: fitted value if a token launches multiplied by peer launch odds (odds are a peer propensity, not a calibrated launch probability). It is never a promise that a token launches, or at what price. A protocol here "records no token" in DefiLlama's record — that is not proof it has none. Validation is blind on the full peer set: no screened subset, no watchlist/market-cap leakage features. Gas figures in farm plans are planning estimates, not quotes.</p></footer>
+<footer class="foot"><p>Expected value is this radar's own claim: a fitted launch value if a token launches, tempered by how often similar peers record a token (&radic;odds — odds are a peer propensity, not a calibrated probability, and age/category already shape both models). It is never a promise that a token launches, or at what price. A protocol here "records no token" in DefiLlama's record — that is not proof it has none. Validation is blind on the full peer set: no screened subset, no watchlist/market-cap leakage features. Gas figures in farm plans are planning estimates, not quotes.</p></footer>
 <script src="../data.js"></script>
 <script src="app.js"></script>
 </body>
