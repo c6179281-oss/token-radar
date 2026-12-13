@@ -4,7 +4,7 @@
 [![rank](https://make.fun/badge/token-radar-01/c6179281-oss/token-radar/rank.svg)](https://make.fun/bounty/token-radar-01/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
 [![reward](https://make.fun/badge/token-radar-01/c6179281-oss/token-radar/reward.svg)](https://make.fun/bounty/token-radar-01?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
 
-Evidence-first token launch radar for the make.fun token-radar-01 snapshot (radar-4: presentation revision of radar-3; model math and blind validation unchanged). The 198 ranked protocols carry $2.39B of combined value-if-launched point estimates ($1.52B expected after √odds), computed at run time.
+Evidence-first token launch radar for the make.fun token-radar-01 snapshot (radar-5: presentation revision; model math and blind validation unchanged). The cover seals itself — board totals, watchlist and ledger recomputed in-page with an FNV checksum — and leads with validation: blind median miss ×2.579 on the full peer set, measured 50%/80% interval coverage, Brier 0.180 / AUC 0.802, terms 10/10, all 758 protocols in named buckets.
 
 ## What it does
 
