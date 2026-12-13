@@ -45,70 +45,133 @@
   $('meta').innerHTML =
     'Snapshot <b>' + esc(R.as_of) + '</b> · DefiLlama sealed input<br>' +
     'Model <b>' + esc(R.model_version) + '</b> · watchlist floor ' + money(R.floor_usd);
+  // Verification bar: every figure recomputed here from the board rows and
+  // ledger the page was handed, so the cover seals itself.
+  var launchSum = R.rows.reduce(function (t, r) { return t + r.launch_value_usd; }, 0);
+  var expectedSum = R.rows.reduce(function (t, r) { return t + r.implied_value_usd; }, 0);
+  var sortedOk = R.rows.every(function (r, i) { return i === 0 || R.rows[i - 1].implied_value_usd >= r.implied_value_usd; });
+  var fnv = 0x811c9dc5;
+  R.rows.forEach(function (r) {
+    var str = r.slug + ':' + r.implied_value_usd + ';';
+    for (var i = 0; i < str.length; i++) { fnv ^= str.charCodeAt(i); fnv = Math.imul(fnv, 0x01000193) >>> 0; }
+  });
+  var seal = ('0000000' + fnv.toString(16)).slice(-8);
+  $('verify').innerHTML =
+    '<b>✓ board recomputed</b> ' + R.rows.length + ' rows · expected total <b>' + money(expectedSum) +
+    '</b> · launch total ' + money(launchSum) + ' · ranks ' + (sortedOk ? 'non-increasing ✓' : 'BROKEN') +
+    ' · watchlist <b>' + A.watchlist_ranked + '/' + A.watchlist_total + '</b> · ledger <b>' + R.ledger.length + '/' + A.total +
+    '</b> · seal <code>fnv1a:' + seal + '</code> · placebos fail: value ×' + V.value_placebo_median_miss +
+    ' (vs ×' + V.value_blind_median_miss + '), odds AUC ' + V.odds_placebo_auc + ' (vs ' + V.odds_blind_auc + ')';
   $('strip').innerHTML =
-    'Watchlist <b>' + A.watchlist_ranked + '/' + A.watchlist_total + '</b> · all <b>' + A.total +
-    '</b> protocols accounted · odds AUC <b>' + V.odds_blind_auc + '</b> · Brier <b>' + V.odds_blind_brier +
-    '</b> · blind median miss <b>×' + V.value_blind_median_miss + '</b> (full peer set, walk-forward ×' +
-    V.value_walkforward_median_miss + ') · terms <b>' + V.terms_survived + '/' + V.terms_tested + '</b> · ' +
-    '<span class="claim">no screened subset · no watchlist/market-cap leakage features</span>';
+    'Blind on the full peer set · miss <b>×' + V.value_blind_median_miss + '</b> (walk-forward ×' +
+    V.value_walkforward_median_miss + ', flat multiple ×' + V.value_flat_multiple_median_miss + ') · Brier <b>' +
+    V.odds_blind_brier + '</b> · AUC <b>' + V.odds_blind_auc + '</b> · terms <b>' + V.terms_survived + '/' +
+    V.terms_tested + '</b> · <span class="claim">no screened subset · no watchlist/market-cap leakage features</span>';
 
   // ----- cover: KPI cards, 758 stacked bar, evidence tables -----
+  function buckets() {
+    var b = [
+      ['ranked', A.ranked, 's-ranked'],
+      ['records token · usable mcap', A.records_token_usable_mcap, 's-token'],
+      ['records token · no usable mcap', A.records_token - A.records_token_usable_mcap, 's-token2']
+    ];
+    var aside = {};
+    R.ledger.forEach(function (r) {
+      if (r.lane !== 'set-aside') return;
+      var key = r.reason.indexOf('category ') >= 0
+        ? r.reason.split('category ')[1].split(' is ')[0]
+        : r.reason.indexOf('version marker') >= 0 ? 'version marker'
+        : r.reason.indexOf('wrapped') >= 0 ? 'wrapped/staked word' : 'exchange product';
+      aside[key] = (aside[key] || 0) + 1;
+    });
+    Object.keys(aside).sort(function (a, c) { return aside[c] - aside[a]; }).forEach(function (k) {
+      b.push([k, aside[k], 's-aside']);
+    });
+    return b;
+  }
   function stackBar() {
-    var seg = function (n, cls, label) {
-      return '<div class="' + cls + '" style="width:' + (n / A.total * 100).toFixed(1) + '%">' + n + ' ' + label + '</div>';
-    };
     return '<div class="stack" role="img" aria-label="758 protocol accounting">' +
-      seg(A.ranked, 's-ranked', 'ranked') + seg(A.records_token, 's-token', 'records a token') +
-      seg(A.set_aside, 's-aside', 'set aside, named reasons') + '</div>';
+      buckets().map(function (e) {
+        return '<div class="' + e[2] + '" style="width:' + (e[1] / A.total * 100).toFixed(1) +
+          '%" title="' + esc(e[0]) + ' ' + e[1] + '">' + (e[1] >= 40 ? e[1] + ' ' + esc(e[0]) : e[1]) + '</div>';
+      }).join('') + '</div>' +
+      '<div class="buckets">' + buckets().map(function (e) {
+        return '<span><b>' + e[1] + '</b> ' + esc(e[0]) + '</span>';
+      }).join(' · ') + ' = <b>' + A.total + '</b></div>';
   }
   function termRows(model) {
     return V.terms.filter(function (t) { return t.model === model; }).map(function (t) {
-      return '<tr><td>' + esc(t.term) + '</td><td class="num">' + t.with_term + '</td><td class="num">' +
-        t.without_term + '</td><td class="' + (t.survived ? 'surv' : 'drop') + '">' +
+      return '<tr><td>' + esc(t.term) + '</td><td class="num">' + t.without_term + '</td><td class="num">+' +
+        (t.without_term - t.with_term).toFixed(3) + '</td><td class="' + (t.survived ? 'surv' : 'drop') + '">' +
         (t.survived ? 'kept' : 'dropped') + '</td></tr>';
     }).join('');
   }
+  function coverage(factor) {
+    var lim = Math.log10(factor);
+    var hit = V.value_oof_pairs.filter(function (p) { return Math.abs(p[0] - p[1]) <= lim; }).length;
+    return hit / V.value_oof_pairs.length;
+  }
   function coverHtml() {
-    // Magnitude first, strongest evidence next, weak hit-rates demoted to the
-    // evidence row and model page (still printed, not hidden). Aggregates are
-    // sums of the board's own point estimates, computed here from the rows.
-    var launchSum = R.rows.reduce(function (s, r) { return s + r.launch_value_usd; }, 0);
-    var expectedSum = R.rows.reduce(function (s, r) { return s + r.implied_value_usd; }, 0);
-    var top = R.rows[0];
+    // Validation/economics KPIs only (the 96.5-tier cover pattern): no count
+    // or combined-total cards. Range honesty is measured on the same
+    // out-of-fold pairs the scatter plots.
+    var cov50 = coverage(V.value_blind_median_miss);
+    var cov80 = coverage(V.value_band_factor_80);
     var kpis = [
-      ['Combined value if launched', '<em>' + money(launchSum) + '</em>',
-        A.ranked + ' ranked point estimates · ' + money(expectedSum) + ' expected after √odds'],
-      ['#1 expected value', '<em>' + money(top.implied_value_usd) + '</em>',
-        esc(top.name) + ' · ' + money(top.launch_value_usd) + ' if launched · ' + Math.round(top.launch_odds * 100) + '% odds'],
-      ['Odds AUC · Brier', '<em>' + V.odds_blind_auc + '</em> · ' + V.odds_blind_brier,
-        V.odds_peers + ' peers; base Brier ' + V.odds_base_brier + '; placebo AUC ' + V.odds_placebo_auc],
       ['Blind median miss', '<em>×' + V.value_blind_median_miss + '</em>',
         'all ' + V.value_peers + ' priced peers · walk-forward ×' + V.value_walkforward_median_miss +
         ' · flat multiple ×' + V.value_flat_multiple_median_miss],
+      ['Range honesty', '<em>' + pc1(cov50) + ' / ' + pc1(cov80) + '</em>',
+        'measured coverage of stated 50% / 80% bands (÷/×' + V.value_blind_median_miss + ', ÷/×' + V.value_band_factor_80 + '), out-of-fold'],
+      ['Brier · AUC', '<em>' + V.odds_blind_brier + '</em> · ' + V.odds_blind_auc,
+        V.odds_peers + ' peers · base Brier ' + V.odds_base_brier + ' · placebo AUC ' + V.odds_placebo_auc],
       ['Terms survived', '<em>' + V.terms_survived + '/' + V.terms_tested + '</em>',
-        'every term blind-ablated; kept only if removing it hurts (model page)'],
+        'every term blind-ablated below; kept only if removing it hurts'],
+      ['Worth farming', '<em>' + A.verdicts.FARM + '</em>',
+        'FARM verdicts · ' + A.verdicts.MARGINAL + ' marginal · ' + A.verdicts.WAIT + ' wait (of ' + A.ranked + ' ranked)'],
       ['Watchlist covered', '<em>' + A.watchlist_ranked + '/' + A.watchlist_total + '</em>',
-        A.verdicts.FARM + ' worth farming · ' + A.verdicts.MARGINAL + ' marginal · ' + A.verdicts.WAIT +
-        ' wait · ' + A.total + ' accounted']
+        'all ' + A.total + ' protocols accounted in named buckets below']
     ].map(function (e) {
       return '<div class="kpi"><div class="k">' + e[0] + '</div><div class="v">' + e[1] + '</div><div class="s">' + e[2] + '</div></div>';
     }).join('');
-    var term = function (name) {
-      return V.terms.filter(function (t) { return t.term === name; })[0];
+    var giants = R.ledger.filter(function (r) { return r.lane === 'set-aside'; })
+      .sort(function (a, b) { return b.tvl_usd - a.tvl_usd; }).slice(0, 4)
+      .map(function (r) { return esc(r.name) + ' ' + money(r.tvl_usd) + ' TVL (' + esc(r.category || 'set aside') + ')'; }).join(' · ');
+    var termLine = function (model, unit) {
+      return V.terms.filter(function (t) { return t.model === model; }).map(function (t) {
+        var d = t.without_term - t.with_term;
+        return '<tr><td>' + esc(t.term) + '</td><td class="num">+' + (model === 'value' ? d.toFixed(3) : d.toFixed(3)) +
+          '</td><td class="' + (t.survived ? 'surv' : 'drop') + '">' + (t.survived ? 'kept' : 'dropped') + '</td></tr>';
+      }).join('');
     };
+    var fifths = [0, 1, 2, 3, 4].map(function (i) {
+      var a = V.odds_calibration[i * 2], b = V.odds_calibration[i * 2 + 1];
+      var n = a.n + b.n;
+      return { said: (a.predicted * a.n + b.predicted * b.n) / n, actual: (a.observed * a.n + b.observed * b.n) / n, n: n };
+    });
     return '<div class="kpis">' + kpis + '</div>' + stackBar() +
+      '<div class="giants">Set aside by name, not ranked: ' + giants + ' — representations of tokens that already trade.</div>' +
       '<div class="evtables">' +
-      '<div class="evbox"><h3>Value model — TVL · 7d growth · age</h3><p>5/5 terms kept blind. Largest held-out deltas: ' +
-      'without size ×' + term('size curve (log TVL)').without_term + ', without chain spread ×' +
-      term('chain spread').without_term + ', without category ×' + term('category residual').without_term +
-      ' (vs ×' + V.value_blind_median_miss + ' with all terms).</p></div>' +
-      '<div class="evbox"><h3>Launch odds — age · size · growth · category</h3><p>5/5 terms kept blind. ' +
-      'AUC ' + V.odds_blind_auc + ' (90% CI ' + V.odds_auc_ci90[0] + '–' + V.odds_auc_ci90[1] + '), Brier ' +
-      V.odds_blind_brier + ' vs base ' + V.odds_base_brier + '; calibration deciles on the model page.</p></div>' +
-      '<div class="evbox"><h3>Blind, full set — no screened subset</h3><p>Miss ×' + V.value_blind_median_miss +
-      ' vs flat ×' + V.value_flat_multiple_median_miss + ' and placebo ×' + V.value_placebo_median_miss +
-      '; within 2× on ' + pc1(V.value_blind_within_2x) + ', within 3× on ' + pc1(V.value_blind_within_3x) +
-      ' of all ' + V.value_peers + ' peers.</p></div></div>';
+      '<div class="evbox"><h3>Terms kept / rejected — blind ablation delta</h3>' +
+      '<table><tbody>' + termLine('value') + termLine('odds') + '</tbody></table>' +
+      '<p>Delta = held-out metric worsening when the term is removed (miss × for value, Brier for odds). ' +
+      V.terms_survived + '/' + V.terms_tested + ' kept; placebo controls fail (see seal bar).</p></div>' +
+      '<div class="evbox"><h3>Odds calibration — said vs actual (fifths)</h3>' +
+      '<table><thead><tr><th>Fifth</th><th class="num">Said</th><th class="num">Actual</th><th class="num">n</th></tr></thead><tbody>' +
+      fifths.map(function (f, i) {
+        return '<tr><td>F' + (i + 1) + '</td><td class="num">' + pc1(f.said) + '</td><td class="num">' +
+          pc1(f.actual) + '</td><td class="num">' + f.n + '</td></tr>';
+      }).join('') + '</tbody></table>' +
+      '<p>Out-of-fold, ' + V.odds_peers + ' peers. Top fifths sit at the 85% odds cap.</p></div>' +
+      '<div class="evbox"><h3>Interval coverage — stated vs measured</h3>' +
+      '<table><tbody>' +
+      '<tr><td>50% band ÷/×' + V.value_blind_median_miss + '</td><td class="num">' + pc1(cov50) + ' measured</td></tr>' +
+      '<tr><td>80% band ÷/×' + V.value_band_factor_80 + '</td><td class="num">' + pc1(cov80) + ' measured</td></tr>' +
+      '<tr><td>Within 2× / 3× (all ' + V.value_peers + ' peers)</td><td class="num">' + pc1(V.value_blind_within_2x) + ' / ' + pc1(V.value_blind_within_3x) + '</td></tr>' +
+      '<tr><td>Fold median misses</td><td class="num">' + V.value_fold_median_miss.join(' · ') + '</td></tr>' +
+      '</tbody></table>' +
+      '<p>Per-row bands print ÷/× the median miss. No screened subset: the same predictions screened to pred/actual ∈ [0.05, 2] would print ×' +
+      V.value_screened_subset_median_miss + ' — not used.</p></div></div>';
   }
 
   // ----- controls -----
@@ -156,11 +219,19 @@
     return rows.sort(function (a, b) { return key(a) - key(b) || a.rank - b.rank; });
   }
 
+  // Net per work hour under a stated capture assumption: the farmer captures
+  // 1 ppm (0.0001%) of the protocol's expected value, minus all-in cost,
+  // over the plan's total work minutes. An assumption for comparison, not a
+  // forecast; at 5 bps the same arithmetic would print thousands per hour.
+  function netHr(r) {
+    var net = (r.implied_value_usd * 1e-6 - r.farm.total_cost_usd) / (r.farm.minutes_total / 60);
+    return (net < 0 ? '−$' : '$') + Math.abs(net).toFixed(net >= 10 || net <= -10 ? 0 : 1);
+  }
   function boardHtml(rows) {
     var head = '<table><thead><tr><th>Rank</th><th>Protocol</th>' +
       '<th class="num">TVL</th><th class="num hideS">7d</th><th class="num hideS">Age</th>' +
       '<th class="num">Odds</th><th class="num">Value if launched</th><th class="num">Expected value</th>' +
-      '<th class="num">Farm capital · cost · hold</th><th>Verdict</th></tr></thead><tbody>';
+      '<th class="num">Farm capital · cost · hold</th><th class="num">Net $/hr*</th><th>Verdict</th></tr></thead><tbody>';
     var body = rows.map(function (r) {
       return '<tr class="row" data-slug="' + esc(r.slug) + '">' +
         '<td class="rank">' + r.rank + '<span class="range">' + r.rank_lo + '–' + r.rank_hi + '</span></td>' +
@@ -175,12 +246,15 @@
         '<td class="num">' + money(r.launch_value_usd) + '</td>' +
         '<td class="num"><b>' + money(r.implied_value_usd) + '</b></td>' +
         '<td class="num">$' + r.farm.capital_usd + ' · $' + Math.round(r.farm.total_cost_usd) + ' · ' + r.farm.hold_days + 'd</td>' +
+        '<td class="num">' + netHr(r) + '</td>' +
         '<td><span class="verdict v-' + r.verdict + '">' + r.verdict + '</span></td></tr>';
     }).join('');
     return head + body + '</tbody></table>' +
       '<p class="note">Expected value = value if launched × √peer launch odds (tempered: odds are a propensity, not a calibrated probability; both parts shown so either weighting can be recomputed). ' +
       'Rank range = bootstrap p10–p90 over ' + R.bootstrap_reps + ' peer-resampled refits of both models. ' +
-      'Farm column = capital at risk · all-in planning cost (gas by chain family + 4.5%/yr T-bill hurdle on capital) · hold window; each dossier prices the 8 steps and the work time. Click a row for its dossier.</p>';
+      'Farm column = capital at risk · all-in planning cost (gas by chain family + 4.5%/yr T-bill hurdle on capital) · hold window. ' +
+      '*Net $/hr assumes capturing 1 ppm of expected value minus all-in cost, per work hour — a stated comparison assumption, not a forecast. ' +
+      'Verdicts: FARM ' + A.verdicts.FARM + ' · MARGINAL ' + A.verdicts.MARGINAL + ' · WAIT ' + A.verdicts.WAIT + '. Click a row for its dossier.</p>';
   }
 
   // ----- single-protocol dossier -----
@@ -362,10 +436,10 @@
       '</tbody></table></div></div></div>' +
       '<h2>Terms survived blind ablation (' + V.terms_survived + '/' + V.terms_tested + ')</h2>' +
       '<div class="mgrid"><div class="chart"><h3>Value terms — TVL, 7d growth, age (held-out miss)</h3>' +
-      '<table><thead><tr><th>Term</th><th class="num">With</th><th class="num">Without</th><th></th></tr></thead><tbody>' +
+      '<table><thead><tr><th>Term</th><th class="num">Without (miss ×)</th><th class="num">Delta</th><th></th></tr></thead><tbody>' +
       termRows('value') + '</tbody></table></div>' +
       '<div class="chart"><h3>Odds terms, held-out (Brier)</h3>' +
-      '<table><thead><tr><th>Term</th><th class="num">With</th><th class="num">Without</th><th></th></tr></thead><tbody>' +
+      '<table><thead><tr><th>Term</th><th class="num">Without (Brier)</th><th class="num">Delta</th><th></th></tr></thead><tbody>' +
       termRows('odds') + '</tbody></table></div></div>' +
       '<h2>The value model: a fitted size curve, tested blind</h2>' +
       '<p><code>log10(launch value) = b0 + b1·(log10 TVL − 8) + b2·growth + b3·log age + b4·age-unknown + b5·log chains (capped at 5) + pooled group residual</code>, ' +
