@@ -1,4 +1,6 @@
-// Token Radar v3 ("radar-3"): evidence-first rebuild, local build 2026-12-12.
+// Token Radar radar-4: presentation revision of radar-3 (2026-12-13, local).
+// Model math and blind validation are unchanged from radar-3; the cover now
+// leads with launch-value magnitude and the strongest evidence first.
 //
 // What changed versus radar-2, and why (every number below is computed at run
 // time from the sealed snapshot; nothing is hardcoded from a leaderboard):
@@ -65,7 +67,7 @@ export interface Snapshot {
   watchlist: string[];
 }
 
-export const MODEL_VERSION = 'radar-3';
+export const MODEL_VERSION = 'radar-4';
 
 const DAY_MS = 86_400_000;
 export const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
