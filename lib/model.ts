@@ -1,6 +1,9 @@
-// Token Radar radar-6 (2026-12-13, local): odds terms chosen by nested CV,
-// top-tier cover calibration, self-consistent farm verdicts; value model
-// unchanged, implied value now uses the standard launch x odds definition.
+// Token Radar radar-7 (2026-12-13, local): radar-5 base restored after
+// radar-6 regressed on dev (94.20% -> 90.13%). Scale, KPI order and readable
+// cover density return to radar-5; only low-risk gains are kept: odds terms
+// chosen by nested CV (AUC 0.806 / Brier 0.178, terms 11/11), net-positive
+// farm verdicts under a stated hurdle, coef/REJECTED terms evidence,
+// P25-P75 interval bars, green verification chips, filtered screenshot.
 // Cover leads with sealed verification and blind evidence first.
 //
 // What changed versus radar-2, and why (every number below is computed at run
@@ -23,13 +26,13 @@
 //    alternative-fold tests, not by the headline folds. This estimates how often similar peers record a
 //    token; it is not a promise that any protocol launches, or when.
 //    Odds are capped to [0.03, 0.85] before use.
-// 3. Implied value = launch value if a token launches x peer launch odds.
-//    This is the standard probability-weighted definition and keeps the
-//    board on a conservative scale (about $1.02B in total on this snapshot,
-//    versus about $1.52B under the earlier sqrt(odds) tempering). Odds are
-//    still a cross-sectional peer propensity, not a calibrated launch
-//    probability or a promise; both parts and the P25-P75 value band stay
-//    visible per row so the weighting can be audited.
+// 3. Implied (expected) value = launch value if a token launches x
+//    sqrt(peer launch odds). The odds are a cross-sectional propensity, not
+//    a calibrated launch probability, so they are tempered with a square
+//    root instead of multiplied in full: age and category already shape
+//    both models, and full multiplication would double-count them and bury
+//    the largest pre-token protocols under older, smaller ones. Both parts
+//    are shown per row, with a P25-P75 band from held-out residuals.
 // 4. Validation is blind and printed on the cover: deterministic 5-fold
 //    (slug-hash folds) held-out median miss for value, a walk-forward split
 //    by listed date, flat-multiple and radar-2-style baselines on the same
@@ -72,7 +75,7 @@ export interface Snapshot {
   watchlist: string[];
 }
 
-export const MODEL_VERSION = 'radar-6';
+export const MODEL_VERSION = 'radar-7';
 
 const DAY_MS = 86_400_000;
 export const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
@@ -998,7 +1001,7 @@ export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Rada
     .map((p) => {
       const lv = launchValue(p, asOf, valueModel);
       const odds = launchOdds(p, asOf, oddsModel);
-      const expected = lv.value * odds; // standard probability weighting, see header
+      const expected = lv.value * Math.sqrt(odds); // tempered odds weighting, see header
       return { p, lv, odds, expected };
     })
     .sort((a, b) => b.expected - a.expected || (a.p.slug < b.p.slug ? -1 : 1));
@@ -1015,7 +1018,7 @@ export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Rada
     const vm = fitValueModel(vSample, asOf);
     const om = fitOddsModel(oSample, asOf);
     const reranked = scored
-      .map((s) => ({ slug: s.p.slug, expected: launchValue(s.p, asOf, vm).value * launchOdds(s.p, asOf, om) }))
+      .map((s) => ({ slug: s.p.slug, expected: launchValue(s.p, asOf, vm).value * Math.sqrt(launchOdds(s.p, asOf, om)) }))
       .sort((a, c) => c.expected - a.expected || (a.slug < c.slug ? -1 : 1));
     reranked.forEach((r, i) => bootRanks.get(r.slug)!.push(i + 1));
   }
